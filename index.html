@@ -103,7 +103,7 @@
     <button id="toggle-spin">Spin: On</button>
     <button id="toggle-card">Hide Note</button>
 
-    <button id="mode-pixel" class="active">Pixel Bloom</button>
+    <button id="mode-pixel" class="active">Pixel Bouquet</button>
     <button id="mode-ascii">ASCII Bloom</button>
   </div>
 
@@ -133,7 +133,7 @@
     }
 
     // ======================================
-    // PIXEL BLOOM (3D)
+    // PIXEL Bouquet (3D)
     // ======================================
 
     const NX = 42, NY = 42, NZ = 46;
@@ -632,10 +632,10 @@
       const height = window.innerHeight;
       asciiCtx.clearRect(0, 0, width, height);
 
-      // Fit the art between the buttons (plus heading) and the note card.
+      // Fit the art below the buttons and heading.
       const headingY = document.getElementById("controls-bar").getBoundingClientRect().bottom + 20;
       const artTop = headingY + 20;
-      const artBottom = card.style.display === "none" ? height - 10 : card.getBoundingClientRect().top - 10;
+      const artBottom = height - 10;
       const artHeight = Math.max(0, artBottom - artTop);
       const cols = maxX - minX + 1, rows = maxY - minY + 1;
       const cellW = Math.max(2, Math.min(14, (width - 12) / cols, artHeight / (rows * 1.5)));
@@ -674,8 +674,11 @@
       renderer.domElement.style.display = asciiActive ? "none" : "block";
       asciiStage.style.display = asciiActive ? "block" : "none";
 
-      // 3D-only buttons are hidden in ASCII mode.
-      for (const button of [btnFront, btnTop, btnSpin]) {
+      // The note card belongs to Pixel Bouquet only.
+      card.hidden = asciiActive;
+
+      // Pixel-only buttons are hidden in ASCII mode.
+      for (const button of [btnFront, btnTop, btnSpin, btnCard]) {
         button.style.display = asciiActive ? "none" : "";
       }
 
