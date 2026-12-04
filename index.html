@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>A Bouquet For You 💐</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #fdf8f4 0%, #e9dfd3 100%);
+      color: #262320;
+      overflow: hidden;
+      height: 100vh;
+      touch-action: none;
+    }
+    #controls-bar {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 10;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    button {
+      border: 1px solid rgba(38, 35, 32, 0.15);
+      background: rgba(255, 255, 255, 0.85);
+      backdrop-filter: blur(8px);
+      color: #262320;
+      padding: 8px 12px;
+      border-radius: 20px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+    button:hover { background: #fff; transform: translateY(-1px); }
+    button.active { background: #262320; color: #fff; }
+
+    #gift-card {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      width: min(92vw, 380px);
+      background: rgba(255, 253, 250, 0.92);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(212, 163, 115, 0.45);
+      border-radius: 16px;
+      padding: 16px 20px;
+      box-shadow: 0 12px 32px rgba(38, 35, 32, 0.12);
+      text-align: center;
+    }
+    #gift-card h2 {
+      font-size: 1.05rem;
+      color: #9b1b1b;
+      margin-bottom: 6px;
+    }
+    #gift-card p {
+      font-size: 0.9rem;
+      color: #4a433d;
+      line-height: 1.45;
+      margin-bottom: 8px;
+    }
+    .hint {
+      font-size: 0.72rem;
+      color: #8c8177;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="controls-bar">
+    <button id="view-front" class="active">Front</button>
+    <button id="view-top">Top</button>
+    <button id="toggle-spin">Spin: On</button>
+    <button id="toggle-card">Hide Note</button>
+  </div>
+
+  <div id="gift-card">
+    <h2 id="card-title">For You 💐</h2>
+    <p id="card-message">A little 3D pixel bouquet that never wilts. Drag to spin it around!</p>
+    <div class="hint">Drag to rotate • Pinch or scroll to zoom</div>
+  </div>
+
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+    // Personalize via URL parameters: ?to=Name&msg=Your+note
+    const params = new URLSearchParams(window.location.search);
+    const recipient = params.get("to");
+    const customMsg = params.get("msg");
+    if (recipient) {
+      document.getElementById("card-title").textContent = `For ${recipient} 💐`;
+    }
+    if (customMsg) {
+      document.getElementById("card-message").textContent = customMsg;
+    }
+
+    const NX = 42, NY = 42, NZ = 46;
+    const grid = new Map();
+
+    function setVoxel(x, y, z, hex) {
+      const xi = Math.round(x), yi = Math.round(y), zi = Math.round(z);
+      if (xi >= 0 && xi < NX && yi >= 0 && yi < NY && zi >= 0 && zi < NZ) {
+        grid.set(`${xi},${yi},${zi}`, hex);
+      }
+    }
+
+    function mapCoords(cx, cy, cz, u, v, w, axis = "z", direction = 1) {
+      const ws = direction * w;
+      if (axis === "z") return [cx + u, cy + v, cz + ws];
+      if (axis === "x") return [cx + ws, cy + u, cz + v];
+      if (axis === "y") return [cx + u, cy + ws, cz + v];
+      return [cx + u, cy + v, cz + ws];
+    }
+
+    function fillRingOrDisk(cx, cy, z, rOuter, hex, rInner = 0, skipFront = false) {
+      for (let x = 0; x < NX; x++) {
+        for (let y = 0; y < NY; y++) {
+          if (skipFront && y < cy - 2 && z > 20) continue;
+          const dist = Math.hypot(x - cx, y - cy);
+          if (dist >= rInner && dist <= rOuter) {
+            setVoxel(x, y, z, hex);
+          }
+        }
+      }
+    }
+
+    function drawStem(p0, p1) {
+      const steps = Math.max(
+        Math.abs(p1[0] - p0[0]),
+        Math.abs(p1[1] - p0[1]),
+        Math.abs(p1[2] - p0[2])
+      ) * 3 + 1;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        setVoxel(
+          p0[0] + t * (p1[0] - p0[0]),
+          p0[1] + t * (p1[1] - p0[1]),
+          p0[2] + t * (p1[2] - p0[2]),
+          "#2d6a4f"
+        );
+      }
+      const mx = (p0[0] + p1[0]) / 2;
+      const my = (p0[1] + p1[1]) / 2;
+      const mz = (p0[2] + p1[2]) / 2;
+      setVoxel(mx + 1, my, mz, "#52b788");
+      setVoxel(mx + 2, my, mz + 1, "#52b788");
+    }
+
+    function buildVase(cx, cy) {
+      const profile = [
+        [0, 3.4, "#d8cfc0"], [1, 4.0, "#f0e8d8"], [2, 4.8, "#f0e8d8"],
+        [3, 5.4, "#f0e8d8"], [4, 5.6, "#c86d51"], [5, 5.6, "#f0e8d8"],
+        [6, 5.4, "#6b9ac4"], [7, 4.8, "#f0e8d8"], [8, 4.0, "#f0e8d8"],
+        [9, 3.2, "#d62828"], [10, 3.5, "#f0e8d8"],
+      ];
+      for (const [z, r, col] of profile) fillRingOrDisk(cx, cy, z, r, col);
+    }
+
+    function buildWrap(cx, cy) {
+      for (let z = 10; z < 27; z++) {
+        const rOuter = 3.4 + (z - 10) * 0.56;
+        const col = z % 3 === 0 ? "#f4acb7" : "#d4a373";
+        fillRingOrDisk(cx, cy, z, rOuter, col, Math.max(0, rOuter - 1.15), true);
+      }
+    }
+
+    function buildRose3D(cx, cy, cz, mainCol = "#d62828", darkCol = "#9b1b1b", axis = "z", direction = 1) {
+      for (let w = -2; w <= 2; w++) {
+        const r = 2.8 - Math.abs(w) * 0.4;
+        for (let u = -3; u <= 3; u++) {
+          for (let v = -3; v <= 3; v++) {
+            const d = Math.hypot(u, v);
+            if (d <= r) {
+              const col = (u + v + w) % 2 === 0 && d > 1.2 ? darkCol : mainCol;
+              setVoxel(...mapCoords(cx, cy, cz, u, v, w, axis, direction), col);
+            }
+          }
+        }
+      }
+    }
+
+    function buildSunflower3D(cx, cy, cz, axis = "y", direction = -1) {
+      for (let u = -4; u <= 4; u++) {
+        for (let v = -4; v <= 4; v++) {
+          const r = Math.hypot(u, v);
+          if (r <= 1.7) {
+            for (const dw of r <= 1.1 ? [0, 1] : [0]) {
+              setVoxel(...mapCoords(cx, cy, cz, u, v, dw, axis, direction), "#4a2c18");
+            }
+          } else if (r <= 3.9) {
+            if (r > 3.3 && (Math.abs(u) + Math.abs(v)) % 2 === 1) continue;
+            const col = (u + v) % 2 === 0 ? "#ffb703" : "#fca311";
+            for (const dw of r > 2.8 ? [-1, 0] : [0]) {
+              setVoxel(...mapCoords(cx, cy, cz, u, v, dw, axis, direction), col);
+            }
+          }
+        }
+      }
+      for (let u = -1; u <= 1; u++) {
+        for (let v = -1; v <= 1; v++) {
+          if (Math.hypot(u, v) <= 1.4) {
+            setVoxel(...mapCoords(cx, cy, cz, u, v, -2, axis, direction), "#2d6a4f");
+          }
+        }
+      }
+    }
+
+    function buildTulip3D(cx, cy, cz, col = "#ff758f", axis = "z", direction = 1) {
+      for (let w = -2; w <= 2; w++) {
+        const r = w < 2 ? 2.2 : 1.8;
+        for (let u = -2; u <= 2; u++) {
+          for (let v = -2; v <= 2; v++) {
+            const dist = Math.hypot(u, v);
+            if (dist <= r && !(w === 2 && dist < 1.1)) {
+              setVoxel(...mapCoords(cx, cy, cz, u, v, w, axis, direction), col);
+            }
+          }
+        }
+      }
+    }
+
+    function buildDaisy3D(cx, cy, cz, petalCol = "#ffffff", axis = "y", direction = -1) {
+      for (let u = -3; u <= 3; u++) {
+        for (let v = -3; v <= 3; v++) {
+          const d = Math.hypot(u, v);
+          if (d <= 1.2) {
+            setVoxel(...mapCoords(cx, cy, cz, u, v, 1, axis, direction), "#ffd166");
+          } else if (d <= 3.2 && (u === 0 || v === 0 || Math.abs(u) === Math.abs(v))) {
+            setVoxel(...mapCoords(cx, cy, cz, u, v, 0, axis, direction), petalCol);
+          }
+        }
+      }
+    }
+
+    const cx = Math.floor(NX / 2);
+    const cy = Math.floor(NY / 2);
+    buildVase(cx, cy);
+    buildWrap(cx, cy);
+
+    const bouquet = [
+      ["rose", [21, 17, 27], "#d62828", "z", 1],
+      ["rose", [15, 21, 32], "#e63946", "z", 1],
+      ["rose", [20, 26, 36], "#d62828", "z", 1],
+      ["sunflower", [27, 16, 30], null, "x", 1],
+      ["sunflower", [13, 15, 27], null, "y", -1],
+      ["tulip", [16, 15, 24], "#ff758f", "z", 1],
+      ["tulip", [27, 25, 34], "#ff8fa3", "z", 1],
+      ["daisy", [18, 17, 29], "#ffffff", "y", -1],
+      ["daisy", [28, 18, 26], "#ffffff", "x", 1],
+      ["daisy", [23, 24, 34], "#c77dff", "y", -1],
+    ];
+
+    const base = [cx, cy, 10];
+    for (const [kind, pos, col, axis, direction] of bouquet) {
+      drawStem(base, pos);
+      if (kind === "rose") buildRose3D(...pos, col || "#d62828", "#9b1b1b", axis, direction);
+      else if (kind === "sunflower") buildSunflower3D(...pos, axis, direction);
+      else if (kind === "tulip") buildTulip3D(...pos, col || "#ff758f", axis, direction);
+      else if (kind === "daisy") buildDaisy3D(...pos, col || "#ffffff", axis, direction);
+    }
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 500);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 21, 0);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 1.15));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.35);
+    dirLight.position.set(45, 75, 55);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    const group = new THREE.Group();
+    const boxGeo = new THREE.BoxGeometry(0.98, 0.98, 0.98);
+    const boxMat = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.05 });
+    const instanced = new THREE.InstancedMesh(boxGeo, boxMat, grid.size);
+    instanced.castShadow = true;
+    instanced.receiveShadow = true;
+
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    let idx = 0;
+
+    for (const [key, hex] of grid.entries()) {
+      const [x, y, z] = key.split(",").map(Number);
+      dummy.position.set(x - cx, z, y - cy);
+      dummy.updateMatrix();
+      instanced.setMatrixAt(idx, dummy.matrix);
+      color.set(hex);
+      instanced.setColorAt(idx, color);
+      idx++;
+    }
+
+    instanced.instanceMatrix.needsUpdate = true;
+    if (instanced.instanceColor) instanced.instanceColor.needsUpdate = true;
+    group.add(instanced);
+    scene.add(group);
+
+    function setFrontView() {
+      camera.position.set(36, 35, 52);
+      controls.target.set(0, 21, 0);
+      controls.update();
+    }
+
+    function setTopView() {
+      camera.position.set(0, 78, 16);
+      controls.target.set(0, 21, 0);
+      controls.update();
+    }
+
+    setFrontView();
+
+    let autoRotate = true;
+    const btnFront = document.getElementById("view-front");
+    const btnTop = document.getElementById("view-top");
+    const btnSpin = document.getElementById("toggle-spin");
+    const btnCard = document.getElementById("toggle-card");
+    const card = document.getElementById("gift-card");
+
+    btnFront.addEventListener("click", () => {
+      setFrontView();
+      btnFront.classList.add("active");
+      btnTop.classList.remove("active");
+    });
+
+    btnTop.addEventListener("click", () => {
+      setTopView();
+      btnTop.classList.add("active");
+      btnFront.classList.remove("active");
+    });
+
+    btnSpin.addEventListener("click", () => {
+      autoRotate = !autoRotate;
+      btnSpin.textContent = `Spin: ${autoRotate ? "On" : "Off"}`;
+    });
+
+    btnCard.addEventListener("click", () => {
+      const hidden = card.style.display === "none";
+      card.style.display = hidden ? "block" : "none";
+      btnCard.textContent = hidden ? "Hide Note" : "Show Note";
+    });
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      if (autoRotate) group.rotation.y += 0.004;
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
