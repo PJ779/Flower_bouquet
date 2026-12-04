@@ -18,6 +18,7 @@
       position: fixed;
       top: 16px;
       left: 16px;
+      right: 16px;
       z-index: 10;
       display: flex;
       flex-wrap: wrap;
@@ -69,6 +70,22 @@
       font-size: 0.72rem;
       color: #8c8177;
     }
+
+    #ascii-stage {
+      display: none;
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      background: rgb(14, 16, 20);
+      overflow: hidden;
+    }
+    #ascii-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
   </style>
   <script type="importmap">
     {
@@ -85,12 +102,19 @@
     <button id="view-top">Top</button>
     <button id="toggle-spin">Spin: On</button>
     <button id="toggle-card">Hide Note</button>
+
+    <button id="mode-pixel" class="active">Pixel Bloom</button>
+    <button id="mode-ascii">ASCII Bloom</button>
   </div>
 
   <div id="gift-card">
     <h2 id="card-title">For You 💐</h2>
     <p id="card-message">A little 3D pixel bouquet that never wilts. Drag to spin it around!</p>
     <div class="hint">Drag to rotate • Pinch or scroll to zoom</div>
+  </div>
+
+  <div id="ascii-stage">
+    <canvas id="ascii-canvas"></canvas>
   </div>
 
   <script type="module">
@@ -107,6 +131,10 @@
     if (customMsg) {
       document.getElementById("card-message").textContent = customMsg;
     }
+
+    // ======================================
+    // PIXEL BLOOM (3D)
+    // ======================================
 
     const NX = 42, NY = 42, NZ = 46;
     const grid = new Map();
@@ -361,18 +389,330 @@
       btnCard.textContent = hidden ? "Hide Note" : "Show Note";
     });
 
+    // ======================================
+    // ASCII BLOOM RENDERER (ported from bouquet_3d.py)
+    // ======================================
+
+    const asciiCanvas = document.getElementById("ascii-canvas");
+    const asciiCtx = asciiCanvas.getContext("2d");
+
+    let asciiActive = false;
+    let asciiStart = 0;
+    let asciiScene = null;
+    let asciiSceneT = -1;
+
+    const COLS = 108, ROWS = 48;
+    const PALETTES = {
+      tie: [224,168,132], stem: [52,130,88], leaf: [92,188,128],
+      rose: [176,28,48], rose_core: [105,15,30], rose_highlight: [255,112,126], rose_shadow: [92,10,27],
+      tulip: [235,105,151], tulip_core: [150,48,88], tulip_highlight: [255,190,211], tulip_shadow: [125,35,72],
+      daisy: [226,224,211], daisy_core: [242,173,35], daisy_highlight: [255,255,246], daisy_shadow: [166,159,142],
+      sunflower: [224,145,16], sunflower_core: [73,39,22], sunflower_highlight: [255,218,83], sunflower_shadow: [151,83,9],
+    };
+
+    // x, y, z, yaw, pitch, scale, style, extra top leaves
+    const FLOWERS = [
+      [-2.65, 3.5, -0.70, -0.30, -0.20, 1.18, "rose", false],
+      [2.65, 4.5, -0.70, 0.30, -0.20, 1.18, "rose", false],
+      [-2.55, 1.30, 1.45, -0.20, -0.28, 1.14, "tulip", false],
+      [2.55, 1.80, 1.40, 0.20, -0.25, 1.16, "daisy", false],
+      [0.00, 4.00, 0.30, 0.00, 0.12, 1.18, "sunflower", true],
+    ];
+    // Same staggered timing as the GIF exporter.
+    const START_TIMES = [0.00, 0.12, 0.06, 0.20, 0.25];
+    const SPEEDS = [1.45, 1.30, 1.50, 1.35, 1.40];
+    const BLOOM_MS = 48 * 80;
+
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+    const blend = (a, b, t) => a.map((c, i) => Math.trunc(lerp(c, b[i], clamp(t))));
+
+    function normalize(x, y, z) {
+      const m = Math.hypot(x, y, z);
+      return m < 1e-9 ? [0, 1, 0] : [x / m, y / m, z / m];
+    }
+
+    function rotateXYZ(x, y, z, rx, ry, rz) {
+      let c = Math.cos(rx), s = Math.sin(rx);
+      [y, z] = [y * c - z * s, y * s + z * c];
+      c = Math.cos(ry); s = Math.sin(ry);
+      [x, z] = [x * c + z * s, -x * s + z * c];
+      c = Math.cos(rz); s = Math.sin(rz);
+      [x, y] = [x * c - y * s, x * s + y * c];
+      return [x, y, z];
+    }
+
+    const LIGHT = normalize(0.45, 0.78, 0.62);
+
+    function plot(scene, x, y, z, nx, ny, nz, rgb, { bias = 0, isCore = false, isStem = false } = {}) {
+      const [px, py, pz] = rotateXYZ(x, y, z, -0.28, 0.52, 0);
+      const depth = 14.8 - pz;
+      if (depth <= 0.5) return;
+      const sx = Math.round(COLS * 0.5 + (px * 35 * 2) / depth);
+      const sy = Math.round(ROWS * 0.55 - (py * 35) / depth);
+      if (sx < 0 || sx >= COLS || sy < 0 || sy >= ROWS) return;
+      const i = sy * COLS + sx;
+      if (pz <= scene.z[i]) return;
+      scene.z[i] = pz;
+      const n = rotateXYZ(nx, ny, nz, -0.28, 0.52, 0);
+      const shade = clamp(0.18 + 0.82 * Math.max(0, n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]) + bias);
+      const limit = isCore ? 0.42 : isStem ? 0.72 : 0.54;
+      const factor = lerp(0.45, 1.15, shade);
+      scene.cells[i] = {
+        char: shade >= limit ? "O" : "X",
+        color: `rgb(${rgb.map(c => Math.trunc(clamp(c * factor, 0, 255))).join(",")})`,
+      };
+    }
+
+    function renderTie(scene) {
+      for (let d = -2; d <= 2; d++) {
+        for (let j = 0; j < 28; j++) {
+          const a = (2 * Math.PI * j) / 28, nx = Math.cos(a), nz = Math.sin(a);
+          plot(scene, 0.68 * nx, -2.2 + d * 0.07, 0.68 * nz, nx, 0, nz, PALETTES.tie, { isStem: true });
+        }
+      }
+    }
+
+    function renderLeaf(scene, ox, oy, oz, yaw, pitch, length, maxWidth, b) {
+      const reach = Math.max(0.08, length * lerp(0.15, 1, b));
+      const wScale = maxWidth * lerp(0.15, 1, b);
+      const arch = lerp(0.35, -0.35, b);
+      const normal = normalize(-0.2 * Math.cos(yaw), 0.92, -0.2 * Math.sin(yaw));
+      for (let ui = 0; ui < 10; ui++) {
+        const u = ui / 9, wProf = Math.sin(u * Math.PI) * wScale;
+        for (let vi = -3; vi <= 3; vi++) {
+          const v = vi / 3;
+          const w = rotateXYZ(u * reach, u * arch - v * v * 0.08 * reach, v * wProf, pitch, yaw, 0);
+          plot(scene, ox + w[0], oy + w[1], oz + w[2], ...normal, PALETTES.leaf);
+        }
+      }
+    }
+
+    function renderStem(scene, hx, hy, hz, yaw, scale, b, topCrown) {
+      const baseY = -4.2;
+      const growth = lerp(0.12, 1, b);
+      const endY = lerp(baseY + 0.35, hy - 0.25 * scale, b);
+      const r = 0.08 * scale;
+      for (let i = 0; i < 30; i++) {
+        const t = i / 29;
+        if (t > growth) continue;
+        const sx = lerp(hx * 0.18, hx, t) + Math.sin(t * Math.PI) * 0.18 * hx;
+        const sy = lerp(baseY, endY, t);
+        const sz = lerp(hz * 0.18, hz, t) + Math.cos(t * Math.PI) * 0.12 * hz;
+        for (let j = 0; j < 8; j++) {
+          const a = (2 * Math.PI * j) / 8, nx = Math.cos(a), nz = Math.sin(a);
+          plot(scene, sx + r * nx, sy, sz + r * nz, nx, 0, nz, PALETTES.stem, { isStem: true });
+        }
+      }
+      renderLeaf(scene, lerp(hx * 0.18, hx, 0.58), lerp(baseY, endY, 0.58), lerp(hz * 0.18, hz, 0.58),
+        yaw, lerp(-0.4, 0.25, b), 1.05 * scale, 0.28 * scale, b);
+      if (topCrown) {
+        for (const side of [yaw + 0.75, yaw - 0.75]) {
+          renderLeaf(scene, lerp(hx * 0.18, hx, 0.88), lerp(baseY, hy - 0.2 * scale, 0.88), lerp(hz * 0.18, hz, 0.88),
+            side, lerp(-0.55, 0.35, b), 1.15 * scale, 0.30 * scale, b);
+        }
+      }
+    }
+
+    function renderHead(scene, idx, hx, hy, hz, fYaw, fPitch, scale, style, b) {
+      const petalRgb = PALETTES[style], coreRgb = PALETTES[`${style}_core`];
+      const shadow = PALETTES[`${style}_shadow`], highlight = PALETTES[`${style}_highlight`];
+      const curY = lerp(-3.85, hy, b);
+      const facePitch = 1.85 + fPitch * 0.12, faceYaw = -0.54 + fYaw * 0.12;
+
+      function emit(x, y, z, nx, ny, nz, rgb, opts) {
+        const w = rotateXYZ(x * scale, y * scale, z * scale, facePitch, faceYaw, 0);
+        const n = rotateXYZ(nx, ny, nz, facePitch, faceYaw, 0);
+        plot(scene, hx + w[0], curY + w[1], hz + w[2], n[0], n[1], n[2], rgb, opts);
+      }
+
+      const opening = b * b * (3 - 2 * b);
+      const budScale = lerp(0.16, 1, opening);
+      const flat = style === "daisy" || style === "sunflower";
+      const coreR = flat
+        ? lerp(0.20, style === "daisy" ? 0.43 : 0.52, opening)
+        : lerp(0.13, 0.31, opening);
+
+      // Domed flower center.
+      for (let pi = 0; pi < 9; pi++) {
+        const phi = (pi / 8) * (Math.PI * 0.58);
+        for (let ti = 0; ti < 20; ti++) {
+          const th = (2 * Math.PI * ti) / 20;
+          const nx = Math.sin(phi) * Math.cos(th), ny = Math.cos(phi), nz = Math.sin(phi) * Math.sin(th);
+          emit(coreR * nx, coreR * ny * (flat ? 0.68 : 0.78), coreR * nz, nx, ny, nz,
+            blend(coreRgb, flat ? [255, 205, 105] : [225, 85, 100], clamp(0.18 + 0.42 * ny)),
+            { isCore: true });
+        }
+      }
+
+      function ring(count, length, width, openAngle, ringRadius, ringHeight, twist, edgeCurl, layer) {
+        const tilt = lerp(0.10, openAngle, opening);
+        for (let k = 0; k < count; k++) {
+          const az = (2 * Math.PI * k) / count + idx * 0.23 + twist;
+          const ca = Math.cos(az), sa = Math.sin(az);
+          for (let ui = 0; ui <= 20; ui++) {
+            const u = ui / 20;
+            const envelope = Math.max(0, Math.sin(Math.PI * u ** 0.78)) ** 0.78;
+            const halfW = width * 0.78 * envelope * budScale;
+            for (let vi = -7; vi <= 7; vi++) {
+              const v = vi / 7, av = Math.abs(v);
+              const centerRidge = (1 - av) ** 2 * 0.075 * opening;
+              const edgeValley = av ** 2.4 * edgeCurl * u ** 1.8;
+              const cup = (1 - v * v) * 0.075 * opening;
+              const radial = coreR * 0.86 + ringRadius + length * Math.sin(tilt) * u * budScale + centerRidge - cup;
+              const lat = v * halfW;
+              const py = ringHeight + length * Math.cos(tilt) * u * budScale
+                - 0.18 * opening * u ** 1.65 + edgeValley + centerRidge * 0.55;
+              const n = normalize(
+                Math.cos(tilt) * ca - v * 0.34 * sa,
+                Math.sin(tilt) + 0.28 * (1 - u) + 0.20 * (1 - av),
+                Math.cos(tilt) * sa + v * 0.34 * ca);
+              let color = blend(shadow, petalRgb, clamp(0.16 + 0.68 * u + 0.10 * av));
+              color = blend(color, highlight, clamp(1 - av / 0.42) * 0.16);
+              color = blend(color, highlight, clamp((u - 0.70) / 0.30) * (0.20 + 0.18 * av));
+              color = blend(color, shadow, clamp((av - 0.72) / 0.28) * 0.20);
+              const bias = (k % 2 === 0 ? 0.025 : -0.035) + 0.012 * layer - 0.020 * (1 - u);
+              emit(radial * ca - lat * sa, py, radial * sa + lat * ca, ...n, color, { bias });
+            }
+          }
+        }
+      }
+
+      if (style === "rose") {
+        ring(7, 0.62, 0.27, 0.72, 0.00, 0.08, 0.12, 0.16, 0);
+        ring(9, 0.88, 0.30, 1.02, 0.10, -0.02, 0.31, 0.12, 1);
+        ring(11, 1.02, 0.31, 1.28, 0.18, -0.12, 0.16, 0.10, 2);
+      } else if (style === "tulip") {
+        ring(6, 1.30, 0.44, 1.03, 0.02, 0.02, 0.08, 0.12, 0);
+      } else if (style === "daisy") {
+        ring(16, 1.48, 0.125, 1.43, 0.02, -0.04, 0.02, 0.035, 0);
+      } else if (style === "sunflower") {
+        ring(20, 1.55, 0.17, 1.38, 0.04, -0.05, 0.035, 0.045, 0);
+      }
+    }
+
+    function buildAsciiScene(blooms) {
+      const scene = { z: new Array(COLS * ROWS).fill(-1e9), cells: new Array(COLS * ROWS).fill(null) };
+      renderTie(scene);
+      FLOWERS.forEach(([hx, hy, hz, yaw, pitch, scale, style, topCrown], idx) => {
+        const b = clamp(blooms[idx]);
+        renderStem(scene, hx, hy, hz, yaw, scale, b, topCrown);
+        renderHead(scene, idx, hx, hy, hz, yaw, pitch, scale, style, b);
+      });
+      return scene;
+    }
+
+    // Crop to the fully bloomed bouquet so it displays as large as possible.
+    let minX = COLS, maxX = 0, minY = ROWS, maxY = 0;
+    buildAsciiScene([1, 1, 1, 1, 1]).cells.forEach((cell, i) => {
+      if (!cell) return;
+      const x = i % COLS, y = Math.floor(i / COLS);
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+    });
+
+    function resizeAscii() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      asciiCanvas.width = window.innerWidth * dpr;
+      asciiCanvas.height = window.innerHeight * dpr;
+      asciiCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function renderAscii(t) {
+      // Rebuild only while the bloom is still changing.
+      if (t !== asciiSceneT) {
+        asciiScene = buildAsciiScene(START_TIMES.map((start, i) => {
+          const raw = clamp((t - start) * SPEEDS[i]);
+          return raw * raw * (3 - 2 * raw);
+        }));
+        asciiSceneT = t;
+      }
+
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+      asciiCtx.clearRect(0, 0, width, height);
+
+      // Fit the art between the buttons (plus heading) and the note card.
+      const headingY = document.getElementById("controls-bar").getBoundingClientRect().bottom + 20;
+      const artTop = headingY + 20;
+      const artBottom = card.style.display === "none" ? height - 10 : card.getBoundingClientRect().top - 10;
+      const artHeight = Math.max(0, artBottom - artTop);
+      const cols = maxX - minX + 1, rows = maxY - minY + 1;
+      const cellW = Math.max(2, Math.min(14, (width - 12) / cols, artHeight / (rows * 1.5)));
+      const cellH = cellW * 1.5;
+      const left = (width - cols * cellW) / 2;
+      const top = artTop + (artHeight - rows * cellH) / 2;
+
+      asciiCtx.font = `bold ${cellW / 0.6}px monospace`;
+      asciiCtx.textAlign = "center";
+      asciiCtx.textBaseline = "middle";
+      asciiScene.cells.forEach((cell, i) => {
+        if (!cell) return;
+        asciiCtx.fillStyle = cell.color;
+        asciiCtx.fillText(
+          cell.char,
+          left + (i % COLS - minX + 0.5) * cellW,
+          top + (Math.floor(i / COLS) - minY + 0.5) * cellH
+        );
+      });
+
+      const heading = recipient
+        ? `X O  A BOUQUET FOR ${recipient.toUpperCase()}  O X`
+        : "X O  A BOUQUET FOR YOU  O X";
+      asciiCtx.fillStyle = "#ffbed3";
+      asciiCtx.font = "bold 15px monospace";
+      asciiCtx.fillText(heading, width / 2, headingY, width - 20);
+    }
+
+    const btnPixel = document.getElementById("mode-pixel");
+    const btnAscii = document.getElementById("mode-ascii");
+    const asciiStage = document.getElementById("ascii-stage");
+
+    function setDisplayMode(mode) {
+      asciiActive = mode === "ascii";
+
+      renderer.domElement.style.display = asciiActive ? "none" : "block";
+      asciiStage.style.display = asciiActive ? "block" : "none";
+
+      // 3D-only buttons are hidden in ASCII mode.
+      for (const button of [btnFront, btnTop, btnSpin]) {
+        button.style.display = asciiActive ? "none" : "";
+      }
+
+      btnPixel.classList.toggle("active", !asciiActive);
+      btnAscii.classList.toggle("active", asciiActive);
+
+      if (asciiActive) {
+        asciiStart = performance.now();
+        resizeAscii();
+        renderAscii(0);
+      }
+    }
+
+    btnPixel.addEventListener("click", () => setDisplayMode("pixel"));
+    btnAscii.addEventListener("click", () => setDisplayMode("ascii"));
+
     window.addEventListener("resize", () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
+      resizeAscii();
     });
 
     function animate() {
       requestAnimationFrame(animate);
-      if (autoRotate) group.rotation.y += 0.004;
-      controls.update();
-      renderer.render(scene, camera);
+
+      if (asciiActive) {
+        // Smoothly open the ASCII flowers.
+        renderAscii(Math.min(1, (performance.now() - asciiStart) / BLOOM_MS));
+      } else {
+        if (autoRotate) group.rotation.y += 0.004;
+        controls.update();
+        renderer.render(scene, camera);
+      }
     }
+
+    resizeAscii();
     animate();
   </script>
 </body>
