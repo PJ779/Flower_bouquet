@@ -8,22 +8,22 @@ PALETTES: dict[str, tuple[int, int, int]] = {
     "stem": (52, 130, 88),
     "leaf": (92, 188, 128),
     # Natural base tones; petal surfaces receive additional inner-to-edge gradients.
-    "rose": (176, 28, 48),
-    "rose_core": (105, 15, 30),
-    "rose_highlight": (255, 112, 126),
-    "rose_shadow": (92, 10, 27),
-    "tulip": (235, 105, 151),
-    "tulip_core": (150, 48, 88),
-    "tulip_highlight": (255, 190, 211),
-    "tulip_shadow": (125, 35, 72),
+    #"rose": (176, 28, 48),
+    #"rose_core": (105, 15, 30),
+    #"rose_highlight": (255, 112, 126),
+    #"rose_shadow": (92, 10, 27),
+    #"tulip": (235, 105, 151),
+    #"tulip_core": (150, 48, 88),
+    #"tulip_highlight": (255, 190, 211),
+    #"tulip_shadow": (125, 35, 72),
     "daisy": (226, 224, 211),
     "daisy_core": (242, 173, 35),
     "daisy_highlight": (255, 255, 246),
     "daisy_shadow": (166, 159, 142),
-    "sunflower": (224, 145, 16),
-    "sunflower_core": (73, 39, 22),
-    "sunflower_highlight": (255, 218, 83),
-    "sunflower_shadow": (151, 83, 9),
+    #"sunflower": (224, 145, 16),
+    #"sunflower_core": (73, 39, 22),
+    #"sunflower_highlight": (255, 218, 83),
+    #"sunflower_shadow": (151, 83, 9),
 }
 
 
@@ -88,12 +88,12 @@ def xo_glyph(shade: float, is_core: bool = False, is_stem: bool = False) -> str:
 class SceneBuffer:
     def __init__(
         self,
-        width: int = 108,
-        height: int = 48,
+        width: int = 104,
+        height: int = 44,
         cam_yaw: float = 0.52,
         cam_pitch: float = -0.28,
         cam_dist: float = 14.8,
-        fov: float = 35.0,
+        fov: float = 46.0,
         aspect_x: float = 2.0,
     ) -> None:
         self.width = width
@@ -131,7 +131,7 @@ class SceneBuffer:
             return
 
         sx = int(round(self.width * 0.5 + (px * self.fov * self.aspect_x) / depth))
-        sy = int(round(self.height * 0.55 - (py * self.fov) / depth))
+        sy = int(round(self.height * 0.62 - (py * self.fov) / depth))
 
         if 0 <= sx < self.width and 0 <= sy < self.height and pz > self.zbuf[sy][sx]:
             self.zbuf[sy][sx] = pz
@@ -484,25 +484,25 @@ def build_scene(
     blooms: list[float],
     cam_yaw: float = 0.52,
     cam_pitch: float = -0.28,
-    width: int = 108,
-    height: int = 48,
+    width: int = 104,
+    height: int = 44,
 ) -> SceneBuffer:
     scene = SceneBuffer(width=width, height=height, cam_yaw=cam_yaw, cam_pitch=cam_pitch)
     _render_stem_tie(scene)
 
+    # Ten daisies in three tiers (back, middle, front):
+    # (x, y, z, yaw, pitch, scale, style, is_top_crown, drop_y)
     flowers = [
-        # The two rear roses are lifted above the front blooms so their heads
-        # remain visible instead of disappearing behind the foreground flowers.
-        # Every flower has a distinct stem/head height for a natural silhouette.
-        (-2.65, 3.5, -0.70, -0.30, -0.20, 1.18, "rose", False, 0.0),
-        (2.65, 4.5, -0.70, 0.30, -0.20, 1.18, "rose", False, 0.0),
-
-        # Front flowers stay lower, with a small height difference between them.
-        (-2.55, 1.30, 1.45, -0.20, -0.28, 1.14, "tulip", False, 0.0),
-        (2.55, 1.80, 1.40, 0.20, -0.25, 1.16, "daisy", False, 0.0),
-
-        # The central sunflower remains the tallest focal bloom.
-        (0.00, 4.00, 0.30, 0.00, 0.12, 1.18, "sunflower", True, 0.0),
+        (-3.90, 7.00, -0.80, -0.30, 0.00, 0.72, "daisy", False, 0.0),
+        (0.00, 8.00, -0.90, 0.00, 0.00, 0.72, "daisy", False, 0.0),
+        (3.90, 7.10, -0.80, 0.30, 0.00, 0.72, "daisy", False, 0.0),
+        (-5.80, 4.00, 0.20, -0.45, -0.20, 0.72, "daisy", False, 0.0),
+        (-1.95, 4.80, 0.20, -0.15, -0.20, 0.72, "daisy", False, 0.0),
+        (1.95, 4.40, 0.20, 0.15, -0.20, 0.72, "daisy", False, 0.0),
+        (5.80, 3.90, 0.20, 0.45, -0.20, 0.72, "daisy", False, 0.0),
+        (-3.90, 1.20, 1.20, -0.30, -0.20, 0.72, "daisy", False, 0.0),
+        (0.00, 1.70, 1.30, 0.00, -0.20, 0.72, "daisy", False, 0.0),
+        (3.90, 1.10, 1.20, 0.30, -0.20, 0.72, "daisy", False, 0.0),
     ]
 
     for idx, (hx, hy, hz, f_yaw, f_pitch, scale, style, is_top_crown, drop_y) in enumerate(flowers):
@@ -519,8 +519,8 @@ def render_3d_ascii_bouquet(
     blooms: list[float],
     cam_yaw: float = 0.52,
     cam_pitch: float = -0.28,
-    width: int = 108,
-    height: int = 48,
+    width: int = 104,
+    height: int = 44,
     use_color: bool = True,
 ) -> str:
     return build_scene(blooms, cam_yaw, cam_pitch, width, height).to_str(use_color=use_color)
@@ -534,7 +534,7 @@ def animate_bouquet(
     cam_yaw: float = 0.52,
 ) -> None:
     """Grow and bloom the complete bouquet simultaneously from a fixed view."""
-    num_flowers = 5
+    num_flowers = 10
     total_steps = frames + hold_frames
 
     # Fixed camera values are reused unchanged for every frame.
@@ -551,8 +551,8 @@ def animate_bouquet(
             blooms=blooms,
             cam_yaw=fixed_cam_yaw,
             cam_pitch=fixed_cam_pitch,
-            width=108,
-            height=48,
+            width=104,
+            height=44,
             use_color=use_color,
         )
 

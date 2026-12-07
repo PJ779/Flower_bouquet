@@ -401,7 +401,7 @@
     let asciiScene = null;
     let asciiSceneT = -1;
 
-    const COLS = 108, ROWS = 48;
+    const COLS = 104, ROWS = 44;
     const PALETTES = {
       tie: [224,168,132], stem: [52,130,88], leaf: [92,188,128],
       rose: [176,28,48], rose_core: [105,15,30], rose_highlight: [255,112,126], rose_shadow: [92,10,27],
@@ -411,16 +411,22 @@
     };
 
     // x, y, z, yaw, pitch, scale, style, extra top leaves
+    // Ten daisies in three tiers: back, middle, front.
     const FLOWERS = [
-      [-2.65, 3.5, -0.70, -0.30, -0.20, 1.18, "rose", false],
-      [2.65, 4.5, -0.70, 0.30, -0.20, 1.18, "rose", false],
-      [-2.55, 1.30, 1.45, -0.20, -0.28, 1.14, "tulip", false],
-      [2.55, 1.80, 1.40, 0.20, -0.25, 1.16, "daisy", false],
-      [0.00, 4.00, 0.30, 0.00, 0.12, 1.18, "sunflower", true],
+      [-3.90, 7.00, -0.80, -0.30, 0.00, 0.72, "daisy", false],
+      [0.00, 8.00, -0.90, 0.00, 0.00, 0.72, "daisy", false],
+      [3.90, 7.10, -0.80, 0.30, 0.00, 0.72, "daisy", false],
+      [-5.80, 4.00, 0.20, -0.45, -0.20, 0.72, "daisy", false],
+      [-1.95, 4.80, 0.20, -0.15, -0.20, 0.72, "daisy", false],
+      [1.95, 4.40, 0.20, 0.15, -0.20, 0.72, "daisy", false],
+      [5.80, 3.90, 0.20, 0.45, -0.20, 0.72, "daisy", false],
+      [-3.90, 1.20, 1.20, -0.30, -0.20, 0.72, "daisy", false],
+      [0.00, 1.70, 1.30, 0.00, -0.20, 0.72, "daisy", false],
+      [3.90, 1.10, 1.20, 0.30, -0.20, 0.72, "daisy", false],
     ];
-    // Same staggered timing as the GIF exporter.
-    const START_TIMES = [0.00, 0.12, 0.06, 0.20, 0.25];
-    const SPEEDS = [1.45, 1.30, 1.50, 1.35, 1.40];
+    // Slightly staggered so the daisies don't all open in lockstep.
+    const START_TIMES = [0.00, 0.12, 0.06, 0.20, 0.25, 0.09, 0.17, 0.03, 0.22, 0.14];
+    const SPEEDS = [1.45, 1.40, 1.50, 1.35, 1.40, 1.45, 1.35, 1.50, 1.40, 1.45];
     const BLOOM_MS = 48 * 80;
 
     const lerp = (a, b, t) => a + (b - a) * t;
@@ -448,8 +454,8 @@
       const [px, py, pz] = rotateXYZ(x, y, z, -0.28, 0.52, 0);
       const depth = 14.8 - pz;
       if (depth <= 0.5) return;
-      const sx = Math.round(COLS * 0.5 + (px * 35 * 2) / depth);
-      const sy = Math.round(ROWS * 0.55 - (py * 35) / depth);
+      const sx = Math.round(COLS * 0.5 + (px * 46 * 2) / depth);
+      const sy = Math.round(ROWS * 0.62 - (py * 46) / depth);
       if (sx < 0 || sx >= COLS || sy < 0 || sy >= ROWS) return;
       const i = sy * COLS + sx;
       if (pz <= scene.z[i]) return;
@@ -604,7 +610,7 @@
 
     // Crop to the fully bloomed bouquet so it displays as large as possible.
     let minX = COLS, maxX = 0, minY = ROWS, maxY = 0;
-    buildAsciiScene([1, 1, 1, 1, 1]).cells.forEach((cell, i) => {
+    buildAsciiScene(FLOWERS.map(() => 1)).cells.forEach((cell, i) => {
       if (!cell) return;
       const x = i % COLS, y = Math.floor(i / COLS);
       minX = Math.min(minX, x); maxX = Math.max(maxX, x);
